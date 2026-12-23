@@ -96,7 +96,7 @@ const rela64 = (
   file.writeBigInt64LE(BigInt(addend), at + 16);
 };
 
-const cStringTable = (
+export const cStringTable = (
   names: readonly string[],
 ): { readonly bytes: Buffer; readonly offsets: number[] } => {
   const offsets: number[] = [];

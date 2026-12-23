@@ -282,6 +282,18 @@ function* androidPackedRelocations(
       return malformed("Nonzero bytes follow the Android APS2 records");
   }
 }
+const kindRange = (first: number, last: number): readonly number[] =>
+  Array.from({ length: last - first + 1 }, (_, index) => first + index);
+
+const widthsByKind = (
+  kindsByWidth: Readonly<Record<number, readonly number[]>>,
+): ReadonlyMap<number, number> =>
+  new Map(
+    Object.entries(kindsByWidth).flatMap(([width, kinds]) =>
+      kinds.map((kind) => [kind, Number(width)] as const),
+    ),
+  );
+
 const RELOCATION_KINDS = [
   {
     machine: 183,
@@ -421,6 +433,68 @@ const RELOCATION_KINDS = [
       [42, 4],
       [43, 4],
     ]),
+  },
+  {
+    machine: 20,
+    globalData: 20,
+    jumpSlot: 21,
+    absolute: 1,
+    bits: 32,
+    relative: 22,
+    copy: 19,
+    widths: widthsByKind({
+      0: [67, 95, 96, 119, 120, 253, 254],
+      2: [
+        ...kindRange(3, 6),
+        ...kindRange(14, 17),
+        25,
+        ...kindRange(29, 36),
+        ...kindRange(69, 72),
+        ...kindRange(74, 77),
+        ...kindRange(79, 94),
+        ...kindRange(249, 252),
+      ],
+      4: [
+        1,
+        2,
+        ...kindRange(7, 13),
+        18,
+        20,
+        21,
+        23,
+        24,
+        ...kindRange(26, 28),
+        68,
+        73,
+        78,
+        109,
+        248,
+      ],
+    }),
+  },
+  {
+    machine: 8,
+    globalData: 51,
+    jumpSlot: 127,
+    absolute: 2,
+    bits: 32,
+    relative: 3,
+    copy: 126,
+    widths: widthsByKind({
+      0: [253, 254],
+      4: [
+        ...kindRange(2, 7),
+        ...kindRange(9, 12),
+        ...kindRange(19, 23),
+        ...kindRange(28, 31),
+        ...kindRange(37, 39),
+        ...kindRange(42, 47),
+        ...kindRange(49, 51),
+        ...kindRange(60, 65),
+        127,
+        248,
+      ],
+    }),
   },
   ...([32, 64] as const).map((bits) => ({
     machine: 243,
@@ -591,7 +665,7 @@ export function* readElfRelocationWritesSteps(
   if (kinds === undefined)
     throw new ElfPointerRelocationFailure(
       "unsupported-container",
-      "ELF relative pointers require a matching AArch64, x86-64, ARM, i386 or RISC-V image",
+      "ELF relative pointers require a matching AArch64, x86-64, ARM, i386, RISC-V, 32-bit PowerPC or 32-bit MIPS image",
     );
   const relative = kinds.relative;
   const absolute = kinds.absolute;

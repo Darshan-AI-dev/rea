@@ -60,6 +60,7 @@ export interface SlotRelocation {
   readonly sectionIndex?: number;
 }
 
+export const EM_MIPS = 8;
 const STT_FUNC = 2;
 const STT_SECTION = 3;
 const STT_FILE = 4;
@@ -375,7 +376,10 @@ export const relocationFromEntry = (
     };
   if (
     (symbol.section.kind !== "section" && symbol.section.kind !== "absolute") ||
-    entry.type !== absolute ||
+    !(
+      entry.type === absolute ||
+      (facts.machine === EM_MIPS && entry.type === relative)
+    ) ||
     symbol.type === STT_TLS ||
     symbol.type === STT_GNU_IFUNC
   )
@@ -542,7 +546,7 @@ export const sectionRelocations = async (
   for (const [position, section] of input.sections.entries()) {
     const encoding = applicable(input, section);
     if (encoding === null) continue;
-    if (input.machine === 8 && input.bits === 64 && section.size > 0n) {
+    if (input.machine === EM_MIPS && input.bits === 64 && section.size > 0n) {
       if (skip(section))
         input.notes.add(
           "MIPS64 section relocation records use an unsupported compound encoding; affected initializer values are unresolved.",

@@ -49,6 +49,7 @@ import type { NativeSection } from "../../domain/native/nativeSectionDirectory.j
 import {
   loadElfSymbolIndex,
   elfInitializerSlotKey,
+  EM_MIPS,
   relocationFromEntry,
   sectionRelocations,
   sectionSymbolKey,
@@ -781,7 +782,10 @@ const targetOf = (
   locateTarget: (address: bigint) => number | null,
 ): Target => {
   if (applied.value === null) return { section: null, fileOffset: null };
-  const code = scan.machine === EM_ARM ? applied.value & ~1n : applied.value;
+  const code =
+    scan.machine === EM_ARM || scan.machine === EM_MIPS
+      ? applied.value & ~1n
+      : applied.value;
   if (!scan.relocatable)
     return {
       section: index.nameAt(code),

@@ -5,6 +5,7 @@ import {
 import { readInitializerWord } from "./initializerWord.js";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { deflateSync } from "node:zlib";
+import { elf32MachineInitializers } from "./Elf32MachineInitializers.fixture.js";
 import { riscvInitializers } from "./RiscvInitializers.fixture.js";
 import { readNativeInitializers } from "./NativeInitializersProvider.js";
 
@@ -1997,6 +1998,78 @@ it("resolves the same high nlist value by address and by relocation index", asyn
     { value: null, symbol: null, resolution: "unresolved" },
     { value: "0x8000000100000010", symbol: null, resolution: "raw" },
   ]);
+});
+
+const POWERPC = {
+  machine: 20,
+  encoding: "rela",
+  kinds: { local: 22, symbolic: 1 },
+} as const;
+const MIPS32_OBJECT = {
+  machine: 8,
+  encoding: "rel",
+  kinds: { local: 3, symbolic: 2 },
+} as const;
+const MIPS32_LINKED = {
+  ...MIPS32_OBJECT,
+  kinds: { local: 3, symbolic: 3 },
+} as const;
+
+describe.each([true, false])("PowerPC and MIPS32 with little=%s", (little) => {
+  it.each([
+    ["PowerPC", POWERPC],
+    ["MIPS32", MIPS32_LINKED],
+  ] as const)(
+    "resolves local, exported and imported %s shared-object constructors",
+    async (_name, machine) => {
+      const report = await read(
+        elf32MachineInitializers({ ...machine, little }, true),
+      );
+      expect(report.coverage.status).toBe("complete");
+      expect(row(report)).toMatchObject([
+        { value: "0x100", symbol: "local_ctor", resolution: "relative_addend" },
+        { value: "0x108", symbol: "defined_ctor", resolution: "symbol_addend" },
+        {
+          value: null,
+          symbol: "external_ctor",
+          resolution: "unresolved_import",
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["PowerPC", POWERPC],
+    ["MIPS32", MIPS32_OBJECT],
+  ] as const)(
+    "resolves section-relative %s object constructors",
+    async (_name, machine) => {
+      const report = await read(
+        elf32MachineInitializers({ ...machine, little }, false),
+      );
+      expect(report.coverage.status).toBe("complete");
+      expect(row(report)).toMatchObject([
+        { value: "0x0", symbol: "local_ctor", resolution: "symbol_addend" },
+        { value: "0x8", symbol: "defined_ctor", resolution: "symbol_addend" },
+        {
+          value: null,
+          symbol: "external_ctor",
+          resolution: "unresolved_import",
+        },
+      ]);
+    },
+  );
+});
+
+it("locates compressed MIPS code without its ISA mode bit", async () => {
+  const report = await read(
+    elf32MachineInitializers({ ...MIPS32_LINKED, little: false }, true, 1),
+  );
+  expect(report.entries[0]).toMatchObject({
+    value_va: "0x101",
+    value_file_offset: 0x100,
+    section: { name: ".text" },
+  });
 });
 
 describe("Initializer target semantics", () => {

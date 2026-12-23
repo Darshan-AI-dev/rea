@@ -266,6 +266,8 @@ it("owns the word-sized absolute relocation type per machine", () => {
   expect(elfAbsoluteRelocationType(3, 32)).toBe(1);
   expect(elfAbsoluteRelocationType(183, 64)).toBe(257);
   expect(elfAbsoluteRelocationType(40, 32)).toBe(2);
+  expect(elfAbsoluteRelocationType(20, 32)).toBe(1);
+  expect(elfAbsoluteRelocationType(8, 32)).toBe(2);
   expect(elfAbsoluteRelocationType(8, 64)).toBeUndefined();
 });
 
@@ -274,9 +276,34 @@ it("owns the COPY relocation type per machine and gives it no fixed width", () =
   expect(elfCopyRelocationType(3, 32)).toBe(5);
   expect(elfCopyRelocationType(183, 64)).toBe(1024);
   expect(elfCopyRelocationType(40, 32)).toBe(20);
+  expect(elfCopyRelocationType(20, 32)).toBe(19);
+  expect(elfCopyRelocationType(8, 32)).toBe(126);
   expect(elfCopyRelocationType(8, 64)).toBeUndefined();
   expect(elfRelocationWidth(62, 5, 64)).toBeUndefined();
   expect(elfRelocationWidth(183, 1024, 64)).toBeUndefined();
+});
+
+it.each([
+  ["R_PPC_ADDR32", 20, 1, 4],
+  ["R_PPC_ADDR16_HA", 20, 6, 2],
+  ["R_PPC_REL24", 20, 10, 4],
+  ["R_PPC_GOT16", 20, 14, 2],
+  ["R_PPC_REL32", 20, 26, 4],
+  ["R_PPC_TLS", 20, 67, 0],
+  ["R_PPC_TPREL16_HA", 20, 72, 2],
+  ["R_PPC_GOT_TPREL16", 20, 87, 2],
+  ["R_PPC_REL16_HA", 20, 252, 2],
+  ["R_PPC_COPY", 20, 19, undefined],
+  ["R_MIPS_32", 8, 2, 4],
+  ["R_MIPS_REL32", 8, 3, 4],
+  ["R_MIPS_LO16", 8, 6, 4],
+  ["R_MIPS_CALL16", 8, 11, 4],
+  ["R_MIPS_JALR", 8, 37, 4],
+  ["R_MIPS_TLS_TPREL_LO16", 8, 50, 4],
+  ["R_MIPS_COPY", 8, 126, undefined],
+  ["R_MIPS_64", 8, 18, undefined],
+] as const)("sizes %s as its ABI field", (_name, machine, kind, width) => {
+  expect(elfRelocationWidth(machine, kind, 32)).toBe(width);
 });
 
 const symbolicImage = (
