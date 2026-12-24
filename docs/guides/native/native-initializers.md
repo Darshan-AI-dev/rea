@@ -117,8 +117,10 @@ For PIE executables and shared objects the array slots are usually zero on
 disk. A slot is reported `unresolved`, never as its stored zero, when the
 dynamic relocation tables use an encoding this inspection does not decode
 (for example legacy Android APS1 relocations or an unsupported machine). Relative
-relocations are decoded for x86-64, i386, AArch64, 32-bit ARM and RISC-V
-(RV32/RV64). RISC-V word-sized absolute relocations also resolve defined
+relocations are decoded for x86-64, i386, AArch64, 32-bit ARM, RISC-V
+(RV32/RV64), 32-bit PowerPC and 32-bit MIPS (o32 and n32). MIPS uses
+`R_MIPS_REL32` for both forms: without a symbol it is relative, and with a
+defined symbol the slot reports `symbol_addend`. RISC-V word-sized absolute relocations also resolve defined
 symbols in section tables; imported symbols remain unresolved imports. TLS
 and indirect-function resolver results are not treated as function addresses.
 MIPS64 section REL/RELA records use an unsupported compound encoding; affected
@@ -163,8 +165,8 @@ table reaches only the section named by its `sh_info`. In a linked image, a relo
 linker, so the slot's stored word is used rather than applying the record
 again.
 
-When a slot's section relocation has an unknown width, as with `R_MIPS_32`
-or `R_PPC_ADDR32`, coverage is `unknown`. A limitation counts the affected
+When a slot's section relocation has an unknown width, as with
+`R_PPC64_ADDR64` or `R_390_64`, coverage is `unknown`. A limitation counts the affected
 slots. A reference to an undefined symbol keeps its `unresolved_import`
 status and any observed import name. Other affected slots are `unresolved`.
 
@@ -188,6 +190,14 @@ On 32-bit ARM (ELF `EM_ARM` and Mach-O `CPU_TYPE_ARM`), bit 0 of a function
 pointer selects Thumb state. `value_va` keeps the pointer as stored, while
 `value_file_offset` and `section` describe the code address with that bit
 cleared. A Mach-O symbol is matched at either address.
+On MIPS, bit 0 selects MIPS16 or microMIPS code and is handled the same way,
+but an ELF symbol is matched only at the stored value, so linked compressed
+code can have an address without a name.
+
+ARM compilers store constructor addresses in object files through
+`R_ARM_TARGET1`, whose meaning the linker chooses. REA reads it as
+`R_ARM_ABS32`, the usual linker default, and `limitations` says so when it set
+a listed address. A link with `--target1-rel` stores a relative offset instead.
 
 In a relocatable object (`ET_REL`) every section starts at address 0. Slot
 and value addresses are offsets inside the named section, and a limitation

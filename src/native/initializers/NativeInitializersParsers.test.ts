@@ -5,6 +5,7 @@ import {
 import { readInitializerWord } from "./initializerWord.js";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { deflateSync } from "node:zlib";
+import { elf32MachineInitializers } from "./Elf32MachineInitializers.fixture.js";
 import { riscvInitializers } from "./RiscvInitializers.fixture.js";
 import { readNativeInitializers } from "./NativeInitializersProvider.js";
 
@@ -78,6 +79,7 @@ import {
   elf32RelativeInitializers,
   elf64PieInitializers,
   elf64AliasedInitializers,
+  elfArmRelocatableInitializers,
   elfRelocatableCtors,
   elfUnmappedInitializerTargets,
   macho32Initializers,
@@ -845,6 +847,34 @@ describe("ELF section relocation extents", () => {
     },
   );
 
+  it.each([
+    { name: "R_RISCV_SUB32", type: 39, offset: 12n },
+    { name: "R_RISCV_PCREL_LO12_S", type: 25, offset: 12n },
+    { name: "R_RISCV_SUB16", type: 38, offset: 14n },
+    { name: "R_RISCV_RVC_JUMP", type: 45, offset: 14n },
+    { name: "R_RISCV_SET6", type: 53, offset: 15n },
+    { name: "R_RISCV_RELAX", type: 51, offset: 12n },
+  ])(
+    "keeps a RISC-V object complete when $name ends .text",
+    async ({ type, offset }) => {
+      const report = await read(object(243, 2, { type, offset }));
+      expect(report.status).toBe("parsed");
+      expect(report.coverage.status).toBe("complete");
+      expect(report.limitations).not.toContain(OVERRUN);
+      expect(row(report)).toEqual(row(await read(object(243, 2))));
+    },
+  );
+
+  it.each([
+    { name: "a four-byte R_RISCV_SUB32 at offset 14", type: 39, offset: 14n },
+    { name: "an eight-byte R_RISCV_SUB64 at offset 12", type: 40, offset: 12n },
+    { name: "an unlisted RISC-V kind at offset 12", type: 200, offset: 12n },
+  ])("reports $name as running past its section", async (record) => {
+    const report = await read(object(243, 2, record));
+    expect(report.limitations).toContain(OVERRUN);
+    expect(report.status).toBe("incomplete");
+  });
+
   it("keeps an x86-64 object complete beside a call that ends .text", async () => {
     const report = await read(object(62, 1, { type: 4, offset: 12n }));
     expect(report.status).toBe("parsed");
@@ -859,6 +889,72 @@ describe("ELF section relocation extents", () => {
     const report = await read(object(62, 1, record));
     expect(report.limitations).toContain(OVERRUN);
     expect(report.status).toBe("incomplete");
+  });
+});
+
+describe("ARM object initializers", () => {
+  const R_ARM_ABS32 = 2;
+  const R_ARM_TARGET1 = 38;
+  const TARGET1_NOTE = expect.stringContaining("R_ARM_TARGET1 is read as");
+
+  it("names constructors stored through R_ARM_TARGET1", async () => {
+    const report = await read(
+      elfArmRelocatableInitializers([
+        { kind: R_ARM_TARGET1, symbol: 1 },
+        { kind: R_ARM_TARGET1, symbol: 2 },
+        { kind: R_ARM_TARGET1, symbol: 3 },
+      ]),
+    );
+    expect(row(report)).toEqual([
+      {
+        kind: "init_array",
+        value: "0x4",
+        section: ".text",
+        symbol: "arm_ctor",
+        resolution: "symbol_addend",
+      },
+      {
+        kind: "init_array",
+        value: "0x9",
+        section: ".text",
+        symbol: "thumb_ctor",
+        resolution: "symbol_addend",
+      },
+      {
+        kind: "init_array",
+        value: null,
+        section: null,
+        symbol: "external_ctor",
+        resolution: "unresolved_import",
+      },
+    ]);
+    expect(report.entries[1]?.value_file_offset).toBe(0x68);
+    expect(report.status).toBe("parsed");
+    expect(report.limitations).toContainEqual(TARGET1_NOTE);
+  });
+
+  it("states the R_ARM_TARGET1 reading only when it set a listed address", async () => {
+    const absolute = await read(
+      elfArmRelocatableInitializers([{ kind: R_ARM_ABS32, symbol: 1 }]),
+    );
+    expect(row(absolute)[0]).toMatchObject({ symbol: "arm_ctor" });
+    expect(absolute.limitations).not.toContainEqual(TARGET1_NOTE);
+    const imported = await read(
+      elfArmRelocatableInitializers([{ kind: R_ARM_TARGET1, symbol: 3 }]),
+    );
+    expect(imported.limitations).not.toContainEqual(TARGET1_NOTE);
+  });
+
+  it("adds the stored addend of an R_ARM_TARGET1 record", async () => {
+    const bytes = elfArmRelocatableInitializers([
+      { kind: R_ARM_TARGET1, symbol: 1 },
+    ]);
+    bytes.writeUInt32LE(4, 0x80);
+    expect(row(await read(bytes))[0]).toMatchObject({
+      value: "0x8",
+      symbol: null,
+      resolution: "symbol_addend",
+    });
   });
 });
 
@@ -1997,6 +2093,78 @@ it("resolves the same high nlist value by address and by relocation index", asyn
     { value: null, symbol: null, resolution: "unresolved" },
     { value: "0x8000000100000010", symbol: null, resolution: "raw" },
   ]);
+});
+
+const POWERPC = {
+  machine: 20,
+  encoding: "rela",
+  kinds: { local: 22, symbolic: 1 },
+} as const;
+const MIPS32_OBJECT = {
+  machine: 8,
+  encoding: "rel",
+  kinds: { local: 3, symbolic: 2 },
+} as const;
+const MIPS32_LINKED = {
+  ...MIPS32_OBJECT,
+  kinds: { local: 3, symbolic: 3 },
+} as const;
+
+describe.each([true, false])("PowerPC and MIPS32 with little=%s", (little) => {
+  it.each([
+    ["PowerPC", POWERPC],
+    ["MIPS32", MIPS32_LINKED],
+  ] as const)(
+    "resolves local, exported and imported %s shared-object constructors",
+    async (_name, machine) => {
+      const report = await read(
+        elf32MachineInitializers({ ...machine, little }, true),
+      );
+      expect(report.coverage.status).toBe("complete");
+      expect(row(report)).toMatchObject([
+        { value: "0x100", symbol: "local_ctor", resolution: "relative_addend" },
+        { value: "0x108", symbol: "defined_ctor", resolution: "symbol_addend" },
+        {
+          value: null,
+          symbol: "external_ctor",
+          resolution: "unresolved_import",
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["PowerPC", POWERPC],
+    ["MIPS32", MIPS32_OBJECT],
+  ] as const)(
+    "resolves section-relative %s object constructors",
+    async (_name, machine) => {
+      const report = await read(
+        elf32MachineInitializers({ ...machine, little }, false),
+      );
+      expect(report.coverage.status).toBe("complete");
+      expect(row(report)).toMatchObject([
+        { value: "0x0", symbol: "local_ctor", resolution: "symbol_addend" },
+        { value: "0x8", symbol: "defined_ctor", resolution: "symbol_addend" },
+        {
+          value: null,
+          symbol: "external_ctor",
+          resolution: "unresolved_import",
+        },
+      ]);
+    },
+  );
+});
+
+it("locates compressed MIPS code without its ISA mode bit", async () => {
+  const report = await read(
+    elf32MachineInitializers({ ...MIPS32_LINKED, little: false }, true, 1),
+  );
+  expect(report.entries[0]).toMatchObject({
+    value_va: "0x101",
+    value_file_offset: 0x100,
+    section: { name: ".text" },
+  });
 });
 
 describe("Initializer target semantics", () => {

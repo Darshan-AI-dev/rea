@@ -49,6 +49,7 @@ import type { NativeSection } from "../../domain/native/nativeSectionDirectory.j
 import {
   loadElfSymbolIndex,
   elfInitializerSlotKey,
+  EM_MIPS,
   relocationFromEntry,
   sectionRelocations,
   sectionSymbolKey,
@@ -638,6 +639,9 @@ const loadWrites = async (
   }
 };
 
+const ARM_TARGET1_READING =
+  "R_ARM_TARGET1 is read as R_ARM_ABS32, the usual linker default. A link with --target1-rel stores a relative offset instead.";
+
 const UNAVAILABLE_DYNAMIC_SYMBOLS =
   "DT_SYMTAB does not identify a decoded symbol table; dynamic relocation symbols are unresolved.";
 
@@ -781,7 +785,10 @@ const targetOf = (
   locateTarget: (address: bigint) => number | null,
 ): Target => {
   if (applied.value === null) return { section: null, fileOffset: null };
-  const code = scan.machine === EM_ARM ? applied.value & ~1n : applied.value;
+  const code =
+    scan.machine === EM_ARM || scan.machine === EM_MIPS
+      ? applied.value & ~1n
+      : applied.value;
   if (!scan.relocatable)
     return {
       section: index.nameAt(code),
@@ -1018,6 +1025,8 @@ export const readElfInitializers = async (
   });
   if (scan.notes.recorded !== notesBeforeRelocs || !sectionRels.complete)
     scan.coverage = joinCoverageStatus([scan.coverage, "unknown"]);
+  if (sectionRels.platformAbsoluteApplied)
+    note(scan, ARM_TARGET1_READING, "complete");
   const dynamic = dynamicSymbols(
     scan,
     directory.sections,
